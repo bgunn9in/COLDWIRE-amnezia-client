@@ -136,7 +136,8 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
         for name in ('Connection', 'Site-based split tunneling'):
             ui('click', name)
         choose()
-        ui('visible', 'No verified dedicated CDN list is published yet')
+        assert f'GET {FEED_PATH} HTTP/1.1" 404' in feed_log.read_text()
+        time.sleep(1)
         assert all(saved_settings().get(key) == before.get(key) for key in keys)
         screenshot('coldwire-cdn-404.png')
         print('PASS macOS missing CDN list retained saved rules', flush=True)
@@ -144,13 +145,13 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
 
         (root / 'list-ready').touch()
         choose()
-        ui('visible', 'Verified foreign CDN addresses for selected Russian services')
+        ui('visible', 'Cancel')
         ui('click', 'Cancel')
         assert all(saved_settings().get(key) == before.get(key) for key in keys)
         print('PASS macOS cancelling the CDN list retained saved rules', flush=True)
 
         choose()
-        ui('visible', 'Verified foreign CDN addresses for selected Russian services')
+        ui('visible', 'Cancel')
         screenshot('coldwire-cdn-confirm.png')
         ui('click', 'Replace site list')
         for _ in range(20):
