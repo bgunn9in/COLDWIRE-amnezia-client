@@ -117,6 +117,7 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
         def screenshot(name):
             subprocess.run(['/usr/sbin/screencapture', '-x', screenshots / name], check=False, timeout=10)
 
+        ui('deny-automation')
         ui('visible', 'Settings')
         screenshot('coldwire-cdn-start.png')
         ui('click', 'Settings')

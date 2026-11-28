@@ -5,7 +5,7 @@ import Vision
 
 guard CommandLine.arguments.count >= 3,
       let pid = Int32(CommandLine.arguments[1]),
-      ["click", "visible", "escape"].contains(CommandLine.arguments[2]),
+      ["click", "visible", "escape", "deny-automation"].contains(CommandLine.arguments[2]),
       AXIsProcessTrusted(),
       CGPreflightPostEventAccess() else {
     fatalError("The runner must already grant Accessibility and PostEvent access.")
@@ -108,14 +108,24 @@ func screenMatch() -> CGPoint? {
     let lines = (request.results ?? []).compactMap { observation in
         observation.topCandidates(1).first.map { ($0.string, observation.boundingBox) }
     }
+    func displayPoint(_ rect: CGRect) -> CGPoint {
+        CGPoint(x: bounds.minX + rect.midX * bounds.width,
+                y: bounds.minY + (1 - rect.midY) * bounds.height)
+    }
+    if operation == "deny-automation" {
+        let words = lines.map { $0.0.lowercased() }.joined(separator: " ")
+        guard words.contains("amneziavpn"), words.contains("wants access"),
+              words.contains("system events") else { return nil }
+        return lines.first(where: {
+            $0.0.lowercased().replacingOccurrences(of: "’", with: "'") == "don't allow"
+        }).map { displayPoint($0.1) }
+    }
     for (index, line) in lines.enumerated() {
         for end in (index + 1)...min(index + 3, lines.count) {
             let block = lines[index..<end]
             let text = block.map { $0.0 }.joined(separator: " ")
             if matches(text, label) {
-                let rect = line.1
-                let center = CGPoint(x: bounds.minX + rect.midX * bounds.width,
-                                     y: bounds.minY + (1 - rect.midY) * bounds.height)
+                let center = displayPoint(line.1)
                 if appWindows.contains(where: { $0.contains(center) }) { return center }
             }
         }
@@ -132,16 +142,20 @@ if operation == "escape" {
 
 let deadline = Date().addingTimeInterval(25)
 repeat {
-    if let item = accessibilityMatch(), operation == "visible" || clickElement(item) {
+    if operation != "deny-automation", let item = accessibilityMatch(), operation == "visible" || clickElement(item) {
         print("AX \(operation): \(label)")
         exit(0)
     }
     if CGPreflightScreenCaptureAccess(), let point = screenMatch() {
-        if operation == "click" { click(point) }
+        if operation == "click" || operation == "deny-automation" { click(point) }
         print("OCR \(operation): \(label)")
         exit(0)
     }
     Thread.sleep(forTimeInterval: 0.7)
 } while Date() < deadline
+if operation == "deny-automation" {
+    print("No COLDWIRE System Events consent dialog was shown")
+    exit(0)
+}
 fputs("Menu control was not visible: \(label) (active=\(running?.isActive == true))\n", stderr)
 exit(1)
