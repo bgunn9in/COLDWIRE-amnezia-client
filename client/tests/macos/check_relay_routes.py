@@ -11,6 +11,8 @@ import subprocess
 import sys
 import time
 
+from check_list_menu import check_list_menu
+
 APP = '/Applications/AmneziaVPN.app/Contents/MacOS/AmneziaVPN'
 DAEMON = ('/var/run/amneziavpn/daemon.socket', '/tmp/amneziavpn.socket')
 PREFERENCES = ('/usr/bin/defaults', 'write', 'org.amneziavpn.AmneziaVPN')
@@ -222,8 +224,11 @@ def main(root, physical, outer):
         subprocess.run([*PREFERENCES, f'Conf.{key}', '-bool', value], check=True)
     import_profile(root)
     package = os.environ.get('CW_UPGRADE_PACKAGE')
+    menu_sites = None
     if package:
         upgrade(package)
+        if os.environ.get('CW_MAC_MENU_DRIVER'):
+            menu_sites = check_list_menu(root, APP, settings, stop_client, compact)
     previous = original['gateway']
     IPv4Address(previous)
     preserved = protect_existing_sockets(previous, targets)
@@ -244,11 +249,16 @@ def main(root, physical, outer):
                  ('ru-services', (provider, exit_ip, exit_ip)),
                  ('ru-services-cdn', (provider, provider, exit_ip)),
                  ('ru-direct', (provider, provider, exit_ip))]
-        if package:
+        if menu_sites:
+            modes.insert(0, modes.pop(2))
+        elif package:
             modes.insert(0, modes.pop())
         for mode, expected in modes:
             enabled = mode != 'all'
-            if not (package and mode == 'ru-direct'):
+            if menu_sites and mode == 'ru-services-cdn':
+                assert settings().get('Conf.ExceptSites') == menu_sites
+                print('Using the rules saved by the installed macOS client menu', flush=True)
+            elif not (package and not menu_sites and mode == 'ru-direct'):
                 if enabled:
                     write_sites(mode, 'Conf.ExceptSites')
                     subprocess.run([*PREFERENCES, 'Conf.routeMode', '-int', '2'], check=True)
