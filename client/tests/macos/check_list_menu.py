@@ -111,8 +111,19 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
             time.sleep(.8)
 
         def choose():
+            request = f'GET {FEED_PATH} '
+            before_click = feed_log.read_text().count(request)
             ui('click', 'Additional options')
-            ui('click', CHOICE)
+            for _ in range(2):
+                ui('visible', CHOICE)
+                if feed_log.read_text().count(request) > before_click:
+                    return
+                ui('click', CHOICE)
+                for _ in range(10):
+                    if feed_log.read_text().count(request) > before_click:
+                        return
+                    time.sleep(.4)
+            raise AssertionError('No HTTPS request after choosing the dedicated CDN menu item')
 
         def screenshot(name):
             subprocess.run(['/usr/sbin/screencapture', '-x', screenshots / name], check=False, timeout=10)
