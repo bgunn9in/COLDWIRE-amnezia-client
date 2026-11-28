@@ -64,9 +64,6 @@ func click(_ point: CGPoint) {
 }
 
 func clickElement(_ element: AXUIElement) -> Bool {
-    if AXUIElementPerformAction(element, kAXPressAction as CFString) == .success {
-        return true
-    }
     guard let p = attribute(element, kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID(),
           let s = attribute(element, kAXSizeAttribute), CFGetTypeID(s) == AXValueGetTypeID() else { return false }
     var position = CGPoint.zero
