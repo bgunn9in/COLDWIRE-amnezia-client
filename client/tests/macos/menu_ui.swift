@@ -5,13 +5,14 @@ import Vision
 
 guard CommandLine.arguments.count >= 3,
       let pid = Int32(CommandLine.arguments[1]),
-      ["click", "visible", "escape", "deny-automation"].contains(CommandLine.arguments[2]),
+      ["click", "visible", "present", "escape", "deny-automation"].contains(CommandLine.arguments[2]),
       AXIsProcessTrusted(),
       CGPreflightPostEventAccess() else {
     fatalError("The runner must already grant Accessibility and PostEvent access.")
 }
 
 let operation = CommandLine.arguments[2]
+let observe = operation == "visible" || operation == "present"
 let label = CommandLine.arguments.dropFirst(3).joined(separator: " ")
 let axApp = AXUIElementCreateApplication(pid)
 AXUIElementSetMessagingTimeout(axApp, 0.7)
@@ -27,7 +28,7 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 func matches(_ candidate: String, _ wanted: String) -> Bool {
     let normalized = candidate.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     let trimmed = normalized.trimmingCharacters(in: .punctuationCharacters)
-    return operation == "visible" ? trimmed.localizedCaseInsensitiveContains(wanted) :
+    return observe ? trimmed.localizedCaseInsensitiveContains(wanted) :
            trimmed.caseInsensitiveCompare(wanted) == .orderedSame
 }
 
@@ -137,9 +138,9 @@ if operation == "escape" {
     exit(0)
 }
 
-let deadline = Date().addingTimeInterval(25)
+let deadline = Date().addingTimeInterval(operation == "present" ? 2 : 25)
 repeat {
-    if operation != "deny-automation", let item = accessibilityMatch(), operation == "visible" || clickElement(item) {
+    if operation != "deny-automation", let item = accessibilityMatch(), observe || clickElement(item) {
         print("AX \(operation): \(label)")
         exit(0)
     }

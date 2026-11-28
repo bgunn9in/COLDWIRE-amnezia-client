@@ -110,11 +110,18 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
             subprocess.run([driver, str(client.pid), operation, label], check=True, timeout=55)
             time.sleep(.8)
 
+        def present(label):
+            return subprocess.run([driver, str(client.pid), 'present', label],
+                                  capture_output=True, timeout=12).returncode == 0
+
         def choose():
             request = f'GET {FEED_PATH} '
             before_click = feed_log.read_text().count(request)
-            ui('click', 'Additional options')
-            for _ in range(2):
+            for _ in range(4):
+                if present(CHOICE):
+                    break
+                ui('click', 'Additional options')
+            for _ in range(4):
                 ui('visible', CHOICE)
                 if feed_log.read_text().count(request) > before_click:
                     return
@@ -146,14 +153,21 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
         (root / 'list-ready').touch()
         choose()
         ui('visible', 'Cancel')
-        ui('click', 'Cancel')
+        for _ in range(4):
+            if not present('Cancel'):
+                break
+            ui('click', 'Cancel')
+        assert not present('Cancel'), 'The cancel dialog remained open'
         assert all(saved_settings().get(key) == before.get(key) for key in keys)
         print('PASS macOS cancelling the CDN list retained saved rules', flush=True)
 
         choose()
         ui('visible', 'Cancel')
         screenshot('coldwire-cdn-confirm.png')
-        ui('click', 'Replace site list')
+        for _ in range(4):
+            if not present('Cancel'):
+                break
+            ui('click', 'Replace site list')
         for _ in range(20):
             current = saved_settings()
             if current.get(keys[0]) == expected and current.get(keys[1]) == 2 and current.get(keys[2]) is True:
