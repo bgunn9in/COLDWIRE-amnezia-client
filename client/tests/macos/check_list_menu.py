@@ -117,7 +117,11 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
         def screenshot(name):
             subprocess.run(['/usr/sbin/screencapture', '-x', screenshots / name], check=False, timeout=10)
 
-        for name in ('Settings', 'Connection', 'Site-based split tunneling'):
+        ui('visible', 'Settings')
+        screenshot('coldwire-cdn-start.png')
+        ui('click', 'Settings')
+        screenshot('coldwire-cdn-settings.png')
+        for name in ('Connection', 'Site-based split tunneling'):
             ui('click', name)
         choose()
         ui('visible', 'No verified dedicated CDN list is published yet')
@@ -149,6 +153,10 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
         assert events.count(f'GET {FEED_PATH} HTTP/1.1" 200') == 2
         print(f'PASS macOS menu saved all {len(expected)} exact hostname/prefix pairs', flush=True)
         return expected
+    except Exception:
+        subprocess.run(['/usr/sbin/screencapture', '-x', screenshots / 'coldwire-cdn-failure.png'],
+                       check=False, timeout=10)
+        raise
     finally:
         if client is not None:
             stop_process(client)
@@ -156,14 +164,15 @@ def check_list_menu(root, executable, saved_settings, stop_process, rows):
             subprocess.run(['sudo', '-n', '/usr/bin/tee', host_file], input=original_hosts,
                            stdout=subprocess.DEVNULL, check=True, timeout=8)
             subprocess.run(['sudo', '-n', '/usr/bin/dscacheutil', '-flushcache'], check=False, timeout=8)
-        subprocess.run(['sudo', '-n', '/usr/bin/security', 'remove-trusted-cert', '-d', ca],
-                       capture_output=True, check=False, timeout=8)
-        subprocess.run(['sudo', '-n', '/usr/bin/security', 'delete-certificate', '-Z', digest, SYSTEM_KEYCHAIN],
-                       capture_output=True, check=False, timeout=8)
         if feed is not None:
             stop_process(feed)
         if feed_log.exists():
             print(feed_log.read_text(), flush=True)
+        try:
+            subprocess.run(['sudo', '-n', '/usr/bin/security', 'delete-certificate', '-t', '-Z', digest, SYSTEM_KEYCHAIN],
+                           capture_output=True, check=False, timeout=8)
+        except subprocess.TimeoutExpired:
+            print('Trust cleanup timed out. This runner is discarded after the job.', flush=True)
 
 
 if __name__ == '__main__':

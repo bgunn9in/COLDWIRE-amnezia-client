@@ -15,7 +15,9 @@ let operation = CommandLine.arguments[2]
 let label = CommandLine.arguments.dropFirst(3).joined(separator: " ")
 let axApp = AXUIElementCreateApplication(pid)
 AXUIElementSetMessagingTimeout(axApp, 0.7)
-NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateAllWindows])
+let running = NSRunningApplication(processIdentifier: pid)
+running?.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+Thread.sleep(forTimeInterval: 0.4)
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
@@ -47,9 +49,17 @@ func accessibilityMatch() -> AXUIElement? {
 }
 
 func click(_ point: CGPoint) {
+    print("Mouse target \(Int(point.x)),\(Int(point.y)); active=\(running?.isActive == true)")
+    let source = CGEventSource(stateID: .hidSystemState)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.12)
     for kind in [CGEventType.leftMouseDown, .leftMouseUp] {
-        CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
+        if let event = CGEvent(mouseEventSource: source, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) {
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            event.post(tap: .cghidEventTap)
+        }
+        Thread.sleep(forTimeInterval: 0.15)
     }
 }
 
@@ -71,6 +81,14 @@ func clickElement(_ element: AXUIElement) -> Bool {
 func screenMatch() -> CGPoint? {
     let display = CGMainDisplayID()
     let bounds = CGDisplayBounds(display)
+    let appWindows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                      as? [[String: Any]] ?? []).compactMap { info -> CGRect? in
+        guard info[kCGWindowOwnerPID as String] as? Int32 == pid,
+              let raw = info[kCGWindowBounds as String] as? [String: CGFloat],
+              let x = raw["X"], let y = raw["Y"], let width = raw["Width"], let height = raw["Height"] else { return nil }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+    guard !appWindows.isEmpty else { return nil }
     let image = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: image) }
     let capture = Process()
@@ -96,8 +114,9 @@ func screenMatch() -> CGPoint? {
             let text = block.map { $0.0 }.joined(separator: " ")
             if matches(text, label) {
                 let rect = line.1
-                return CGPoint(x: bounds.minX + rect.midX * bounds.width,
-                               y: bounds.minY + (1 - rect.midY) * bounds.height)
+                let center = CGPoint(x: bounds.minX + rect.midX * bounds.width,
+                                     y: bounds.minY + (1 - rect.midY) * bounds.height)
+                if appWindows.contains(where: { $0.contains(center) }) { return center }
             }
         }
     }
@@ -124,5 +143,5 @@ repeat {
     }
     Thread.sleep(forTimeInterval: 0.7)
 } while Date() < deadline
-fputs("Menu control was not visible: \(label)\n", stderr)
+fputs("Menu control was not visible: \(label) (active=\(running?.isActive == true))\n", stderr)
 exit(1)
