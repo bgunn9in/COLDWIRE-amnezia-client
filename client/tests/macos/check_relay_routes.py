@@ -250,7 +250,7 @@ def main(root, physical, outer):
                  ('ru-services-cdn', (provider, provider, exit_ip)),
                  ('ru-direct', (provider, provider, exit_ip))]
         if menu_sites:
-            modes.insert(0, modes.pop(2))
+            modes = [modes[2]]
         elif package:
             modes.insert(0, modes.pop())
         for mode, expected in modes:

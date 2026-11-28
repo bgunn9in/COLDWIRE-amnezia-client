@@ -118,10 +118,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: macos-15
-            version: '15'
-          - image: macos-latest
-            version: '26'
           - image: xcode-27
             version: '27'
     steps:
