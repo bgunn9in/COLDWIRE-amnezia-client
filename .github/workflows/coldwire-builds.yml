@@ -109,16 +109,52 @@ jobs:
   verify_macos:
     if: ${{ inputs.macos_verify_run && inputs.macos_verify_sha256 }}
     runs-on: macos-26
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Check GUI and existing automation permissions
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: test/verified-cdn-macos-qa
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: coldwire-macos-unsigned
+          run-id: ${{ inputs.macos_verify_run }}
+          path: installer
+          github-token: ${{ github.token }}
+      - name: Exercise the exact PKG menus on macOS
+        env:
+          CANDIDATE: ${{ inputs.macos_verify_sha256 }}
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(uname -m)" = arm64
           sw_vers
-          stat -f '%Su' /dev/console
-          swift -e 'import ApplicationServices; import CoreGraphics; print("AX:", AXIsProcessTrusted(), "PostEvent:", CGPreflightPostEventAccess(), "ScreenCapture:", CGPreflightScreenCaptureAccess(), "Displays:", CGDisplayPixelsWide(CGMainDisplayID()))'
-          osascript -e 'tell application "System Events" to get UI elements enabled' || true
+          set -- installer/*_macos_arm64.pkg
+          test "$#" = 1
+          printf '%s  %s\n' "$CANDIDATE" "$1" | shasum -a 256 -c -
+          sudo -n /usr/sbin/installer -pkg "$1" -target /
+          swiftc client/tests/macos/menu_ui.swift -o "$RUNNER_TEMP/coldwire-menu-ui"
+          export CW_MAC_MENU_DRIVER="$RUNNER_TEMP/coldwire-menu-ui"
+          PYTHONPATH=client/tests/macos python3 -u - <<'PYTHON'
+          from pathlib import Path
+          import json, subprocess, tempfile
+          from check_relay_routes import APP, PREFERENCES, prepare_keychain, settings, stop_client
+          from check_list_menu import check_list_menu
+          subprocess.run(['/usr/bin/pkill', '-TERM', '-x', 'AmneziaVPN'], check=False)
+          rows = json.loads(Path('client/resources/site-lists/ru-services.amnezia.json').read_text())
+          rows.append({'hostname': 'direct-2-56-0-0-32.invalid', 'ip': '2.56.0.0/32'})
+          subprocess.run([*PREFERENCES, 'Conf.autoConnect', '-bool', 'false'], check=True)
+          subprocess.run([*PREFERENCES, 'Conf.autoUpdateCheck', '-bool', 'false'], check=True)
+          subprocess.run([*PREFERENCES, 'Conf.routeMode', '-int', '2'], check=True)
+          root = Path(tempfile.mkdtemp(prefix='coldwire-cdn-menu-'))
+          prepare_keychain(root)
+          check_list_menu(root, APP, settings, stop_client, rows)
+          PYTHON
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: macos-menu-screens
+          path: ${{ runner.temp }}/coldwire-cdn-*.png
+          if-no-files-found: ignore
 
   android:
     name: Android ${{ matrix.version }} ARM64
