@@ -114,7 +114,7 @@ jobs:
   verify_macos:
     name: macOS ${{ inputs.macos_verify_version }} published package and AdGuard routes
     if: ${{ inputs.macos_verify_run && inputs.macos_verify_sha256 }}
-    runs-on: ${{ inputs.macos_verify_version == '15' && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ inputs.macos_verify_version == '15' && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 32
     permissions:
       actions: read
