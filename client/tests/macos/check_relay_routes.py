@@ -104,6 +104,23 @@ def sample_ipv6(physical, tunnel=None):
         assert IPv6Address(result.stdout) == IPv6Address('2001:db8:91::1')
 
 
+def sample_dns(resolvers, expected_source, expected_interface, mode):
+    settings_output = subprocess.check_output(['/usr/sbin/scutil', '--dns'], text=True, timeout=5)
+    active = set(re.findall(r'^\s*nameserver\[\d+\]\s*:\s*(\S+)', settings_output, re.MULTILINE))
+    assert set(resolvers) <= active, f'AdGuard resolvers not set for {mode}'
+    for resolver in resolvers:
+        assert route(resolver).get('interface') == expected_interface, f'DNS route for {resolver} left {mode} lab path'
+        hostname = f'{secrets.token_hex(8)}.cw-dns.test.'
+        answer = subprocess.check_output(['/usr/bin/dig', '@' + resolver, hostname, 'A', '+short',
+                                          '+notcp', '+time=3', '+tries=1'], text=True, timeout=6)
+        assert answer.strip() == expected_source, f'Unexpected DNS source {answer!r} in {mode}'
+    hostname = f'{secrets.token_hex(8)}.cw-dns.test.'
+    answer = subprocess.check_output([sys.executable, '-c', 'import socket, sys; print(socket.gethostbyname(sys.argv[1]))',
+                                      hostname], text=True, timeout=9)
+    assert answer.strip() == expected_source, f'System DNS did not use the expected {mode} path'
+    print(f'PASS macOS AdGuard {mode}: both DNS destinations and the system resolver used {expected_source}', flush=True)
+
+
 def set_gateway(address, interface, source=None):
     try:
         current = route('default')
@@ -165,7 +182,7 @@ def settings():
 
 
 def write_sites(mode, key):
-    rows = json.loads((Path('admin-panel') / f'{mode}.amnezia.json').read_text())
+    rows = json.loads((Path('client/resources/site-lists') / f'{mode}.amnezia.json').read_text())
     sites = {row['ip']: [] for row in rows}
     pairs = [arg for prefix in sites for arg in (prefix, '()')]
     subprocess.run([*PREFERENCES, key, '-dict', *pairs], check=True)
@@ -202,6 +219,7 @@ def main(root, physical, outer):
     provider, exit_ip, gateway = lab['provider'], lab['exit'], lab['gateway']
     assert (provider, exit_ip, gateway) == ('192.168.94.1', '192.168.92.2', '192.168.94.2')
     targets = tuple(lab['targets'])
+    dns_targets = tuple(lab['dns_targets'])
     assert len(set(targets)) == 3
     for address in targets:
         IPv4Address(address)
@@ -220,9 +238,10 @@ def main(root, physical, outer):
     package = os.environ.get('CW_UPGRADE_PACKAGE')
     if package:
         upgrade(package)
+        subprocess.run([*PREFERENCES, 'Conf.useAdGuardDns', '-bool', 'true'], check=True)
     previous = original['gateway']
     IPv4Address(previous)
-    preserved = protect_existing_sockets(previous, targets)
+    preserved = protect_existing_sockets(previous, targets + dns_targets)
     restored = root / 'gateway-restored'
     subprocess.Popen([sys.executable, __file__, '--restore', previous, original['interface'], restored],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -274,6 +293,9 @@ def main(root, physical, outer):
                                 raise RuntimeError(f'The observer did not answer in mode {mode}') from None
                             time.sleep(1)
                     print(f'PASS macOS IPv4 {mode}: observer={seen}', flush=True)
+                    if package and enabled:
+                        dns_source, dns_interface = (provider, physical) if mode == 'ru-direct' else (exit_ip, tunnel)
+                        sample_dns(dns_targets, dns_source, dns_interface, mode)
                     sample_ipv6(outer, tunnel)
                     print(f'PASS macOS IPv6 {mode}: the firewall blocked the isolated probe', flush=True)
                     if mode == 'ru-direct':

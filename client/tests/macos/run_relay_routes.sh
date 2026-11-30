@@ -105,8 +105,8 @@ if ! "${guest[@]}" 'test "$(cat /var/lib/cloud/data/instance-id)" = coldwire-mac
     exit 1
 fi
 "${guest[@]}" "sudo touch /run/coldwire-mac-test-fixture && sudo install -d -m 700 $guest_root/panel $guest_root/tools"
-tar -C "$source_path/admin-panel" -czf - exit_config.py convert_profile.py ru-services.amnezia.json \
-    ru-direct.amnezia.json dist/awg-native-linux-amd64.tar.gz |
+tar -czf - -C "$source_path/admin-panel" exit_config.py convert_profile.py dist/awg-native-linux-amd64.tar.gz \
+    -C "$source_path/client/resources/site-lists" ru-services.amnezia.json ru-direct.amnezia.json |
     "${guest[@]}" "sudo tar -xzf - -C $guest_root/panel"
 (
     cd "$source_path/admin-panel/servers/spa"
@@ -132,6 +132,6 @@ sudo -n /sbin/ifconfig "$lab_if" inet 192.168.94.1 192.168.94.2 netmask 255.255.
 
 "${guest[@]}" "if test -x /usr/bin/tcpdump; then sudo systemd-run --unit=cw-mac-trace /usr/bin/tcpdump -ln -i cwpath0 -c 150 'icmp or tcp port 18080 or udp port 32497'; fi"
 if ! python3 "$test_path/check_relay_routes.py" "$work" "$lab_if" "$outer_if"; then
-    "${guest[@]}" 'ip -s link show cwpath0; ip -s link show lab0; ip -6 address show dev lab0; sudo journalctl -u cw-mac-trace -u cw-mac-observer -u cw-mac-ipv6-observer --no-pager -n 70' || true
+    "${guest[@]}" "ip -s link show cwpath0; ip -s link show lab0; ip -6 address show dev lab0; sudo journalctl -u cw-mac-trace -u cw-mac-observer -u cw-mac-ipv6-observer -u 'cw-mac-dns-observer-*' --no-pager -n 70" || true
     exit 1
 fi

@@ -4,9 +4,10 @@ from ipaddress import IPv4Address, IPv4Network
 import json
 from pathlib import Path
 from socket import AF_INET6
-from socketserver import ThreadingTCPServer
+from socketserver import BaseRequestHandler, ThreadingTCPServer, ThreadingUDPServer
 import os
 import secrets
+import struct
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ EXIT = '192.168.92.2'
 OBSERVER = '192.168.93.2'
 NAMESPACE = 'cw-mac-exit'
 IPV6_OBSERVER = '2001:db8:91::2'
+DNS_TARGETS = ('94.140.14.14', '94.140.15.15')
 
 
 class SourceHandler(BaseHTTPRequestHandler):
@@ -35,6 +37,30 @@ class SourceHandler(BaseHTTPRequestHandler):
 
 class IPv6Observer(ThreadingTCPServer):
     address_family = AF_INET6
+
+
+class DnsObserver(BaseRequestHandler):
+    def handle(self):
+        packet, transport = self.request
+        if len(packet) < 17 or packet[4:6] != b'\x00\x01':
+            return
+        suffix = b'\x06cw-dns\x04test\x00'
+        label_size = packet[12]
+        label_end = 13 + label_size
+        name_end = label_end + len(suffix)
+        if not 1 <= label_size <= 63 or packet[label_end:name_end].lower() != suffix:
+            return
+        if len(packet) < name_end + 4:
+            return
+        record_type, record_class = struct.unpack_from('!HH', packet, name_end)
+        if record_class != 1:
+            return
+        answer = b''
+        if record_type == 1:
+            address = IPv4Address(self.client_address[0]).packed
+            answer = struct.pack('!HHHIH4s', 0xC00C, 1, 1, 0, 4, address)
+        header = packet[:2] + struct.pack('!HHHHH', 0x8180, 1, bool(answer), 0, 0)
+        transport.sendto(header + packet[12:name_end + 4] + answer, self.client_address)
 
 
 def run(*args, **kwargs):
@@ -87,6 +113,8 @@ def configure():
                        if address.is_global and all(address not in other for other in services))
     outside = '203.0.113.17'
     assert all(IPv4Address(outside) not in prefix for prefix in services + direct)
+    assert all(any(IPv4Address(resolver) in prefix for prefix in direct) for resolver in DNS_TARGETS)
+    assert all(not any(IPv4Address(resolver) in prefix for prefix in services) for resolver in DNS_TARGETS)
     targets = (common, direct_only, outside)
 
     run('tar', '-xzf', PANEL / 'dist/awg-native-linux-amd64.tar.gz', '-C', TOOLS)
@@ -103,7 +131,7 @@ def configure():
     link(NAMESPACE, '192.168.92', 'exit-host', 'exit-peer')
     link('cw-mac-observer', '192.168.93', 'look-host', 'look-peer')
     netns(NAMESPACE, 'sysctl', '-qw', 'net.ipv4.ip_forward=1')
-    for address in targets:
+    for address in targets + DNS_TARGETS:
         netns('cw-mac-observer', 'ip', 'addr', 'add', address + '/32', 'dev', 'lo')
         run('ip', 'route', 'add', address + '/32', 'via', OBSERVER)
     for namespace, command in ((None, f'''
@@ -119,12 +147,14 @@ table inet coldwire_access {{
         ip daddr {EXIT} udp dport 51820 drop
         ct state established,related accept
         ip saddr {{ {PROVIDER}, {EXIT} }} ip daddr {{ {', '.join(targets)} }} tcp dport 18080 accept
+        ip saddr {{ {PROVIDER}, {EXIT} }} ip daddr {{ {', '.join(DNS_TARGETS)} }} udp dport 53 accept
     }}
 }}'''), (NAMESPACE, f'''
 table ip cw_mac_nat {{
     chain exit {{
         type nat hook postrouting priority srcnat; policy accept;
         ip saddr 10.8.1.0/24 ip daddr {{ {', '.join(targets)} }} tcp dport 18080 snat to {EXIT}
+        ip saddr 10.8.1.0/24 ip daddr {{ {', '.join(DNS_TARGETS)} }} udp dport 53 snat to {EXIT}
     }}
 }}''')):
         nft = ('nft', '-f', '-')
@@ -152,6 +182,9 @@ table ip cw_mac_nat {{
     run('systemd-run', '--unit=cw-mac-observer', '/usr/sbin/ip', 'netns', 'exec', 'cw-mac-observer',
         sys.executable, __file__, 'observe')
     run('systemd-run', '--unit=cw-mac-ipv6-observer', sys.executable, __file__, 'observe-ipv6')
+    for i, resolver in enumerate(DNS_TARGETS, 1):
+        run('systemd-run', f'--unit=cw-mac-dns-observer-{i}', '/usr/sbin/ip', 'netns', 'exec',
+            'cw-mac-observer', sys.executable, __file__, 'observe-dns', resolver)
     run('systemd-run', '--unit=cw-mac-awg', '/usr/sbin/ip', 'netns', 'exec', NAMESPACE,
         TOOLS / 'amneziawg-go', '-f', 'awg0')
     for _ in range(80):
@@ -177,7 +210,7 @@ table ip cw_mac_nat {{
                     raise
                 time.sleep(.75)
     (ROOT / 'lab.json').write_text(json.dumps(dict(provider=PROVIDER, gateway=GATEWAY, entry=ENTRY,
-                                                   exit=EXIT, targets=targets)), encoding='utf-8')
+                                                   exit=EXIT, targets=targets, dns_targets=DNS_TARGETS)), encoding='utf-8')
     print('Ready: isolated relay, exit and observer', flush=True)
 
 
@@ -186,5 +219,7 @@ if __name__ == '__main__':
         ThreadingTCPServer(('0.0.0.0', 18080), SourceHandler).serve_forever()
     elif sys.argv[1:] == ['observe-ipv6']:
         IPv6Observer((IPV6_OBSERVER, 18081), SourceHandler).serve_forever()
+    elif len(sys.argv) == 3 and sys.argv[1] == 'observe-dns':
+        ThreadingUDPServer((sys.argv[2], 53), DnsObserver).serve_forever()
     else:
         configure()
