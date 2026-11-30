@@ -26,12 +26,17 @@ on:
         description: SHA-256 of the candidate package
         type: string
         required: false
+      macos_verify_version:
+        description: Apple Silicon macOS image for the published package
+        type: choice
+        options: ['15', '26']
+        default: '26'
 
 permissions:
   contents: read
 
 concurrency:
-  group: coldwire-builds-${{ inputs.existing_run || github.ref }}
+  group: coldwire-builds-${{ inputs.existing_run || github.ref }}-${{ inputs.macos_verify_version }}
   cancel-in-progress: false
 
 jobs:
@@ -107,46 +112,34 @@ jobs:
           retention-days: 7
 
   verify_macos:
-    name: macOS ${{ matrix.version }} upgrade and routes
+    name: macOS ${{ inputs.macos_verify_version }} published package and AdGuard routes
     if: ${{ inputs.macos_verify_run && inputs.macos_verify_sha256 }}
-    runs-on: ${{ matrix.image }}
+    runs-on: ${{ inputs.macos_verify_version == '15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 32
     permissions:
       actions: read
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - image: macos-latest
-            version: '26'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
-        with:
-          name: coldwire-macos-unsigned
-          run-id: ${{ inputs.macos_verify_run }}
-          path: installer
-          github-token: ${{ github.token }}
-
       - name: Verify the candidate and install the previous release
         env:
           CANDIDATE_SHA256: ${{ inputs.macos_verify_sha256 }}
-          MACOS_VERSION: ${{ matrix.version }}
+          MACOS_VERSION: ${{ inputs.macos_verify_version }}
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(uname -m)" = arm64
           [[ "$(sw_vers -productVersion)" == "$MACOS_VERSION".* ]]
           sw_vers
-          shopt -s nullglob
-          candidate=(installer/*_macos_arm64.pkg)
-          test "${#candidate[@]}" -eq 1
-          [[ "$CANDIDATE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$CANDIDATE_SHA256" = 711b1197b57092d9c77dc349abdd3d70f7551aea9be2e4d88422b221f3368f34
+          candidate="$RUNNER_TEMP/COLDWIRE-macOS.pkg"
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/bgunn9in/COLDWIRE-amnezia-client/releases/download/coldwire-spa-b102aa3a4b4e/COLDWIRE-macOS.pkg' \
+            -o "$candidate"
           printf '%s  %s\n' "$CANDIDATE_SHA256" "$candidate" | shasum -a 256 -c -
-          printf 'CW_UPGRADE_PACKAGE=%s\n' "$PWD/$candidate" >> "$GITHUB_ENV"
+          printf 'CW_UPGRADE_PACKAGE=%s\n' "$candidate" >> "$GITHUB_ENV"
           expanded="$RUNNER_TEMP/candidate-identity"
           pkgutil --expand-full "$candidate" "$expanded"
           app=$(find "$expanded" -type d -name AmneziaVPN.app -print -quit)
@@ -183,7 +176,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: coldwire-upgrade-macos-${{ matrix.version }}
+          name: coldwire-upgrade-macos-${{ inputs.macos_verify_version }}
           path: ${{ runner.temp }}/coldwire-macos-release.log
           if-no-files-found: ignore
           retention-days: 7
