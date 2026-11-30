@@ -19,6 +19,7 @@ public:
 
     Q_PROPERTY(QString primaryDns READ getPrimaryDns WRITE setPrimaryDns NOTIFY primaryDnsChanged)
     Q_PROPERTY(QString secondaryDns READ getSecondaryDns WRITE setSecondaryDns NOTIFY secondaryDnsChanged)
+    Q_PROPERTY(bool useAdGuardDns READ useAdGuardDns WRITE setUseAdGuardDns NOTIFY useAdGuardDnsChanged)
     Q_PROPERTY(bool isLoggingEnabled READ isLoggingEnabled WRITE toggleLogging NOTIFY loggingStateChanged)
     Q_PROPERTY(bool isNotificationPermissionGranted READ isNotificationPermissionGranted NOTIFY onNotificationStateChanged)
     Q_PROPERTY(bool isKillSwitchEnabled READ isKillSwitchEnabled WRITE toggleKillSwitch NOTIFY killSwitchEnabledChanged)
@@ -43,6 +44,9 @@ public slots:
 
     QString getSecondaryDns();
     void setSecondaryDns(const QString &dns);
+
+    bool useAdGuardDns() const;
+    void setUseAdGuardDns(bool enabled);
 
     bool isLoggingEnabled();
     void toggleLogging(bool enable);
@@ -107,6 +111,7 @@ public slots:
 signals:
     void primaryDnsChanged();
     void secondaryDnsChanged();
+    void useAdGuardDnsChanged();
     void loggingStateChanged();
     void killSwitchEnabledChanged();
     void strictKillSwitchEnabledChanged(bool enabled);

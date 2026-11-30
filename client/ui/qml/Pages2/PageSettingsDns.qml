@@ -42,7 +42,7 @@ PageType {
                 Layout.fillWidth: true
 
                 title: qsTr("DNS servers")
-                description: qsTr("If AmneziaDNS is not used or installed")
+                description: adGuardDns.checked ? "" : qsTr("If AmneziaDNS is not used or installed")
             }
 
             ColumnLayout {
@@ -55,12 +55,23 @@ PageType {
 
                 enabled: !root.isServerFromApi
 
+                SwitchType {
+                    id: adGuardDns
+
+                    Layout.fillWidth: true
+
+                    text: qsTr("AdGuard DNS")
+                    descriptionText: qsTr("AmneziaWG / WireGuard")
+                    checked: SettingsController.useAdGuardDns
+                }
+
                 TextFieldType {
                     id: primaryDns
 
                     Layout.fillWidth: true
 
                     headerText: qsTr("Primary DNS")
+                    enabled: !adGuardDns.checked
 
                     textField.text: SettingsController.primaryDns
                     textField.validator: RegularExpressionValidator {
@@ -74,6 +85,7 @@ PageType {
                     Layout.fillWidth: true
 
                     headerText: qsTr("Secondary DNS")
+                    enabled: !adGuardDns.checked
 
                     textField.text: SettingsController.secondaryDns
                     textField.validator: RegularExpressionValidator {
@@ -112,6 +124,8 @@ PageType {
                 var noButtonText = qsTr("Cancel")
 
                 var yesButtonFunction = function() {
+                    SettingsController.useAdGuardDns = false
+                    adGuardDns.checked = false
                     SettingsController.primaryDns = "1.1.1.1"
                     primaryDns.textField.text = SettingsController.primaryDns
                     SettingsController.secondaryDns = "1.0.0.1"
@@ -133,19 +147,21 @@ PageType {
             text: qsTr("Save")
 
             onClicked: {
-                if (primaryDns.textField.text === "") {
-                    primaryDns.errorText = qsTr("Primary DNS cannot be empty")
-                    return
+                if (!adGuardDns.checked) {
+                    if (primaryDns.textField.text === "") {
+                        primaryDns.errorText = qsTr("Primary DNS cannot be empty")
+                        return
+                    }
+                    if (primaryDns.textField.text !== SettingsController.primaryDns) {
+                        SettingsController.primaryDns = primaryDns.textField.text
+                    }
+                    if (secondaryDns.textField.text !== SettingsController.secondaryDns) {
+                        SettingsController.secondaryDns = secondaryDns.textField.text
+                    }
                 }
                 primaryDns.errorText = ""
                 secondaryDns.errorText = ""
-
-                if (primaryDns.textField.text !== SettingsController.primaryDns) {
-                    SettingsController.primaryDns = primaryDns.textField.text
-                }
-                if (secondaryDns.textField.text !== SettingsController.secondaryDns) {
-                    SettingsController.secondaryDns = secondaryDns.textField.text
-                }
+                SettingsController.useAdGuardDns = adGuardDns.checked
                 PageController.showNotificationMessage(qsTr("Settings saved"))
             }
         }

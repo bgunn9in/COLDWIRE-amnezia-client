@@ -29,6 +29,8 @@ public:
 
     bool useAmneziaDns() const;
     void setUseAmneziaDns(bool enabled);
+    bool useAdGuardDns() const;
+    void setUseAdGuardDns(bool enabled);
     QStringList getAllowedDnsServers() const;
     void setAllowedDnsServers(const QStringList &servers);
     QString primaryDns() const;

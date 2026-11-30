@@ -286,8 +286,6 @@ void LocalSocketController::deactivate() {
 }
 
 void LocalSocketController::checkStatus() {
-  logger.debug() << "Check status";
-
   if (m_daemonState == eReady || m_daemonState == eInitializing) {
     Q_ASSERT(m_socket);
 
@@ -337,8 +335,6 @@ void LocalSocketController::cleanupBackendLogs() {
 }
 
 void LocalSocketController::readData() {
-  logger.debug() << "Reading";
-
   Q_ASSERT(m_socket);
   Q_ASSERT(m_daemonState == eInitializing || m_daemonState == eReady);
   QByteArray input = m_socket->readAll();
@@ -379,7 +375,9 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
   }
   QString type = typeValue.toString();
 
-  logger.debug() << "Parse command:" << type;
+  if (type != "status" || m_daemonState == eInitializing) {
+    logger.debug() << "Parse command:" << type;
+  }
 
   if (m_daemonState == eInitializing && type == "status") {
     m_daemonState = eReady;
@@ -415,6 +413,14 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
   }
 
   if (type == "status") {
+    const QJsonValue connected = obj.value("connected");
+    if (!connected.isBool()) {
+      logger.error() << "Invalid JSON for status - connected expected";
+      return;
+    }
+    if (!connected.toBool()) {
+      return;
+    }
 
     QJsonValue serverIpv4Gateway = obj.value("serverIpv4Gateway");
     if (!serverIpv4Gateway.isString()) {
@@ -428,21 +434,14 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
       return;
     }
 
-    QJsonValue txBytes = obj.value("txBytes");
-    if (!txBytes.isDouble()) {
-      logger.error() << "Unexpected txBytes value";
+    emit statusUpdated(serverIpv4Gateway.toString(), deviceIpv4Address.toString());
+    const qint64 txBytes = obj.value("txBytes").toInteger(-1);
+    const qint64 rxBytes = obj.value("rxBytes").toInteger(-1);
+    if (txBytes < 0 || rxBytes < 0) {
+      logger.error() << "Invalid JSON for status - traffic counters expected";
       return;
     }
-
-    QJsonValue rxBytes = obj.value("rxBytes");
-    if (!rxBytes.isDouble()) {
-      logger.error() << "Unexpected rxBytes value";
-      return;
-    }
-
-    emit statusUpdated(serverIpv4Gateway.toString(),
-                       deviceIpv4Address.toString(), txBytes.toDouble(),
-                       rxBytes.toDouble());
+    emit trafficUpdated(rxBytes, txBytes);
     return;
   }
 
@@ -463,7 +462,7 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
 
     checkStatus();
 
-    emit statusUpdated("", m_deviceIpv4, 0, 0);
+    emit statusUpdated("", m_deviceIpv4);
 
     emit connected(pubkey.toString());
     return;

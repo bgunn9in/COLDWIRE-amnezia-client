@@ -18,9 +18,7 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
                 setConnectionState(Vpn::ConnectionState::Connected);
             });
     connect(m_impl.get(), &ControllerImpl::statusUpdated, this,
-            [this](const QString& serverIpv4Gateway,
-                   const QString& deviceIpv4Address, uint64_t txBytes,
-                   uint64_t rxBytes) {
+            [this](const QString &serverIpv4Gateway, const QString &deviceIpv4Address) {
                 const QString previousGateway = m_vpnGateway;
                 const QString previousLocal = m_vpnLocalAddress;
 
@@ -37,6 +35,20 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
                 }
             });
 
+    connect(m_impl.get(), &ControllerImpl::trafficUpdated, this, [this](quint64 receivedBytes, quint64 sentBytes) {
+        if (isConnected()) {
+            setBytesChanged(receivedBytes, sentBytes);
+        }
+    });
+    m_statusTimer.setInterval(5000);
+    connect(&m_statusTimer, &QTimer::timeout, m_impl.get(), &ControllerImpl::checkStatus);
+    connect(this, &VpnProtocol::connectionStateChanged, this, [this] {
+        if (isConnected()) {
+            m_statusTimer.start();
+        } else {
+            m_statusTimer.stop();
+        }
+    });
     connect(m_impl.get(), &ControllerImpl::disconnected, this,
             [this]() { setConnectionState(Vpn::ConnectionState::Disconnected); });
     m_impl->initialize(nullptr, nullptr);

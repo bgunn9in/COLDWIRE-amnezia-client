@@ -6,6 +6,7 @@
 #include <QTest>
 
 #include "utils/testCoreController.h"
+#include "core/controllers/connectionController.h"
 #include "ui/controllers/settingsUiController.h"
 #include "ui/controllers/languageUiController.h"
 #include "ui/models/allowedDnsModel.h"
@@ -76,6 +77,47 @@ private slots:
             modelDnsList.append(m_coreController->m_allowedDnsModel->data(m_coreController->m_allowedDnsModel->index(i, 0), AllowedDnsModel::IpRole).toString());
         }
         QVERIFY2(modelDnsList == dnsList, "Allowed DNS servers should be available in AllowedDnsModel");
+    }
+
+    void testAdGuardDnsForImportedAwg()
+    {
+        SecureServersRepository servers(m_settings);
+        VpnConnection vpnConnection(&servers, m_coreController->m_appSettingsRepository);
+        ConnectionController connection(&servers, m_coreController->m_appSettingsRepository, &vpnConnection);
+
+        SelfHostedUserServerConfig profile { };
+        profile.hostName = QStringLiteral("192.0.2.1");
+        profile.dns1 = QStringLiteral("192.0.2.53");
+        profile.dns2 = QStringLiteral("192.0.2.54");
+        profile.defaultContainer = DockerContainer::Awg2;
+        profile.updateContainerConfig(DockerContainer::Awg2, { DockerContainer::Awg2, AwgProtocolConfig { } });
+        const QString serverId = servers.addServer({ }, profile.toJson(), serverConfigUtils::ConfigType::SelfHostedUser);
+
+        auto *settings = m_coreController->m_settingsUiController;
+        const QString primaryDns = settings->getPrimaryDns();
+        const QString secondaryDns = settings->getSecondaryDns();
+        QSignalSpy changed(settings, &SettingsUiController::useAdGuardDnsChanged);
+        QJsonObject config;
+        DockerContainer container = DockerContainer::None;
+
+        QVERIFY(!settings->useAdGuardDns());
+        QCOMPARE(connection.prepareConnection(serverId, config, container), ErrorCode::NoError);
+        QCOMPARE(config.value(configKey::dns1).toString(), profile.dns1);
+        QCOMPARE(config.value(configKey::dns2).toString(), profile.dns2);
+
+        settings->setUseAdGuardDns(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(m_coreController->m_appSettingsRepository->useAdGuardDns());
+        QCOMPARE(connection.prepareConnection(serverId, config, container), ErrorCode::NoError);
+        QCOMPARE(config.value(configKey::dns1).toString(), QStringLiteral("94.140.14.14"));
+        QCOMPARE(config.value(configKey::dns2).toString(), QStringLiteral("94.140.15.15"));
+        QCOMPARE(settings->getPrimaryDns(), primaryDns);
+        QCOMPARE(settings->getSecondaryDns(), secondaryDns);
+
+        settings->setUseAdGuardDns(false);
+        QCOMPARE(connection.prepareConnection(serverId, config, container), ErrorCode::NoError);
+        QCOMPARE(config.value(configKey::dns1).toString(), profile.dns1);
+        QCOMPARE(config.value(configKey::dns2).toString(), profile.dns2);
     }
 
     void testAmneziaDnsToggleSignal() {

@@ -72,6 +72,21 @@ void SettingsUiController::setSecondaryDns(const QString &dns)
     emit secondaryDnsChanged();
 }
 
+bool SettingsUiController::useAdGuardDns() const
+{
+    return m_settingsController->useAdGuardDns();
+}
+
+void SettingsUiController::setUseAdGuardDns(bool enabled)
+{
+    if (useAdGuardDns() == enabled) {
+        return;
+    }
+
+    m_settingsController->setUseAdGuardDns(enabled);
+    emit useAdGuardDnsChanged();
+}
+
 bool SettingsUiController::isLoggingEnabled()
 {
     return m_settingsController->isLoggingEnabled();

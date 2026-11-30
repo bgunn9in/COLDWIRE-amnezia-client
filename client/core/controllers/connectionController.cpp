@@ -200,6 +200,11 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
         return ErrorCode::InternalError;
     }
 
+    if (!isApiConfig && (ContainerUtils::isAwgContainer(container) || container == DockerContainer::WireGuard)
+        && m_appSettingsRepository->useAdGuardDns()) {
+        dns = { QStringLiteral("94.140.14.14"), QStringLiteral("94.140.15.15") };
+    }
+
     vpnConfiguration = createConnectionConfiguration(dns, isApiConfig, hostName, description, configVersion,
                                                      containerConfigModel, container);
 

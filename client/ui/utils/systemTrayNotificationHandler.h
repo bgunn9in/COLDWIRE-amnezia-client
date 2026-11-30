@@ -20,6 +20,7 @@ public:
     ~SystemTrayNotificationHandler();
 
     void setConnectionState(Vpn::ConnectionState state) override;
+    void addTraffic(quint64 receivedBytes, quint64 sentBytes);
 
     void onTranslationsUpdated() override;
 
@@ -34,6 +35,7 @@ private:
     void showHideWindow();
 
     void setTrayState(Vpn::ConnectionState state);
+    void updateToolTip();
     void onTrayActivated(QSystemTrayIcon::ActivationReason reason);
 
     void setTrayIcon(const QString &iconPath);
@@ -53,6 +55,11 @@ private:
     QAction* m_trayActionQuit = nullptr;
     QAction* m_statusLabel = nullptr;    
     QAction* m_separator = nullptr;
+
+    Vpn::ConnectionState m_connectionState = Vpn::ConnectionState::Disconnected;
+    quint64 m_receivedBytes = 0;
+    quint64 m_sentBytes = 0;
+    bool m_hasTrafficSample = false;
 
     const QString ConnectedTrayIconName = "active.png";
     const QString DisconnectedTrayIconName = "default.png";

@@ -80,13 +80,11 @@ Vpn::ConnectionState VpnProtocol::connectionState() const
 
 void VpnProtocol::setBytesChanged(quint64 receivedBytes, quint64 sentBytes)
 {
-    quint64 rxDiff = receivedBytes - m_receivedBytes;
-    quint64 txDiff = sentBytes - m_sentBytes;
-
-    emit bytesChanged(rxDiff, txDiff);
-
+    const quint64 rxDiff = receivedBytes >= m_receivedBytes ? receivedBytes - m_receivedBytes : receivedBytes;
+    const quint64 txDiff = sentBytes >= m_sentBytes ? sentBytes - m_sentBytes : sentBytes;
     m_receivedBytes = receivedBytes;
     m_sentBytes = sentBytes;
+    emit bytesChanged(rxDiff, txDiff);
 }
 
 void VpnProtocol::setConnectionState(Vpn::ConnectionState state)

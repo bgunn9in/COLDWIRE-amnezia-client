@@ -51,6 +51,16 @@ bool SettingsController::isAmneziaDnsEnabled() const
     return m_appSettingsRepository->useAmneziaDns();
 }
 
+bool SettingsController::useAdGuardDns() const
+{
+    return m_appSettingsRepository->useAdGuardDns();
+}
+
+void SettingsController::setUseAdGuardDns(bool enabled)
+{
+    m_appSettingsRepository->setUseAdGuardDns(enabled);
+}
+
 QString SettingsController::getPrimaryDns() const
 {
     return m_appSettingsRepository->primaryDns();

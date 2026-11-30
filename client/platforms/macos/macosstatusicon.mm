@@ -44,6 +44,11 @@ void MacOSStatusIcon::setIcon(const QString& iconPath) {
   [image release];
 }
 
+void MacOSStatusIcon::setToolTip(const QString &toolTip)
+{
+    static_cast<NSStatusItem *>(m_statusItem).button.toolTip = toolTip.toNSString();
+}
+
 void MacOSStatusIcon::setMenu(QMenu* menu) {
   static_cast<NSStatusItem*>(m_statusItem).menu = menu ? menu->toNSMenu() : nil;
 }

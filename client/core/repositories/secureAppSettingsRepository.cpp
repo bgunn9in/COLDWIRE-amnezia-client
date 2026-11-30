@@ -58,6 +58,16 @@ void SecureAppSettingsRepository::setUseAmneziaDns(bool enabled)
     emit useAmneziaDnsChanged(enabled);
 }
 
+bool SecureAppSettingsRepository::useAdGuardDns() const
+{
+    return value("Conf/useAdGuardDns", false).toBool();
+}
+
+void SecureAppSettingsRepository::setUseAdGuardDns(bool enabled)
+{
+    setValue("Conf/useAdGuardDns", enabled);
+}
+
 QStringList SecureAppSettingsRepository::getAllowedDnsServers() const
 {
     return value("Conf/allowedDnsServers").toStringList();

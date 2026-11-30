@@ -378,9 +378,11 @@ void IosController::checkStatus()
                 }
             }
 
-            emit bytesChanged(rxBytes - m_rxBytes, txBytes - m_txBytes);
+            const uint64_t received = rxBytes >= m_rxBytes ? rxBytes - m_rxBytes : rxBytes;
+            const uint64_t sent = txBytes >= m_txBytes ? txBytes - m_txBytes : txBytes;
             m_rxBytes = rxBytes;
             m_txBytes = txBytes;
+            emit bytesChanged(received, sent);
             m_statusRequestInFlight = false;
         }, Qt::QueuedConnection);
     });

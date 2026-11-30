@@ -13,7 +13,10 @@
 #include <QApplication>
 #include <QDesktopServices>
 #include <QIcon>
+#include <QLocale>
 #include <QWindow>
+
+#include <limits>
 
 #include "version.h"
 
@@ -55,6 +58,7 @@ SystemTrayNotificationHandler::SystemTrayNotificationHandler(QObject* parent) :
     m_systemTrayIcon.setContextMenu(&m_menu);
 #endif
     setTrayState(Vpn::ConnectionState::Disconnected);
+    updateToolTip();
 }
 
 SystemTrayNotificationHandler::~SystemTrayNotificationHandler() {
@@ -66,8 +70,46 @@ SystemTrayNotificationHandler::~SystemTrayNotificationHandler() {
 
 void SystemTrayNotificationHandler::setConnectionState(Vpn::ConnectionState state)
 {
+    m_connectionState = state;
+    if (state == Vpn::ConnectionState::Disconnected || state == Vpn::ConnectionState::Preparing
+        || state == Vpn::ConnectionState::Error) {
+        m_receivedBytes = 0;
+        m_sentBytes = 0;
+        m_hasTrafficSample = false;
+    }
     setTrayState(state);
+    updateToolTip();
     NotificationHandler::setConnectionState(state);
+}
+
+void SystemTrayNotificationHandler::addTraffic(quint64 receivedBytes, quint64 sentBytes)
+{
+    if (m_connectionState != Vpn::ConnectionState::Connected
+        || (m_hasTrafficSample && receivedBytes == 0 && sentBytes == 0)) {
+        return;
+    }
+    m_receivedBytes += receivedBytes;
+    m_sentBytes += sentBytes;
+    m_hasTrafficSample = true;
+    updateToolTip();
+}
+
+void SystemTrayNotificationHandler::updateToolTip()
+{
+    const QString state = VpnProtocol::textConnectionState(m_connectionState);
+    QString toolTip = QStringLiteral("%1 \u2014 %2").arg(QApplication::applicationDisplayName(), state);
+    if (m_connectionState == Vpn::ConnectionState::Connected && m_hasTrafficSample) {
+        const QLocale locale;
+        constexpr quint64 maxDisplaySize = std::numeric_limits<qint64>::max();
+        const QString received = locale.formattedDataSize(qMin(m_receivedBytes, maxDisplaySize));
+        const QString sent = locale.formattedDataSize(qMin(m_sentBytes, maxDisplaySize));
+        toolTip += QStringLiteral("\n\u2193 %1   \u2191 %2").arg(received, sent);
+    }
+#ifdef Q_OS_MAC
+    m_statusIcon->setToolTip(toolTip);
+#else
+    m_systemTrayIcon.setToolTip(toolTip);
+#endif
 }
 
 void SystemTrayNotificationHandler::onTranslationsUpdated()
@@ -77,6 +119,7 @@ void SystemTrayNotificationHandler::onTranslationsUpdated()
     m_trayActionDisconnect->setText(tr("Disconnect"));
     m_trayActionVisitWebSite->setText(tr("Visit Website"));
     m_trayActionQuit->setText(tr("Quit")+ " " + APPLICATION_NAME);
+    updateToolTip();
 }
 
 void SystemTrayNotificationHandler::updateWebsiteUrl(const QString &newWebsiteUrl) {
