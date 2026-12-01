@@ -27,6 +27,21 @@ def privileged(*args, **kwargs):
     return subprocess.run(['sudo', '-n', *args], timeout=8, **kwargs)
 
 
+def daemon_pid():
+    state = privileged('/bin/launchctl', 'print', 'system/AmneziaVPN-service', text=True,
+                       capture_output=True, check=True).stdout
+    pid = re.search(r'^\s*pid = (\d+)$', state, re.MULTILINE)
+    if 'state = running' not in state or not pid:
+        raise RuntimeError('The installed COLDWIRE service is not running')
+    return int(pid[1])
+
+
+def lab_tunnel():
+    status = subprocess.check_output(['/sbin/ifconfig', '-a'], text=True, timeout=5)
+    match = re.search(r'^(utun\d+):[^\n]*(?:\n\t[^\n]*)*?\n\tinet 10\.8\.1\.2 ', status, re.MULTILINE)
+    return match[1] if match else None
+
+
 def deactivate():
     path = next((path for path in DAEMON if Path(path).is_socket()), None)
     if path:
@@ -136,10 +151,17 @@ def set_gateway(address, interface, source=None):
 
 def restore_gateway(address, interface, marker):
     try:
-        deactivate()
+        if lab_tunnel():
+            deactivate()
+            deadline = time.monotonic() + 8
+            while lab_tunnel():
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('The test tunnel remained active after disconnect')
+                time.sleep(.25)
     finally:
         set_gateway(address, interface)
-        assert route('default')['interface'] == interface
+        restored = route('default')
+        assert (restored.get('gateway'), restored.get('interface')) == (address, interface), restored
         marker.touch()
 
 
@@ -203,14 +225,14 @@ def upgrade(package):
                        check=True, timeout=420)
     finally:
         privileged('/usr/bin/tail', '-n', '35', '/var/log/AmneziaVPN/post-install.log', check=False)
-    daemon = privileged('/bin/launchctl', 'print', 'system/AmneziaVPN-service', text=True, capture_output=True, check=True)
-    assert 'state = running' in daemon.stdout
+    pid = daemon_pid()
     assert subprocess.check_output(['/usr/bin/lipo', '-archs', APP], text=True).strip() == 'arm64'
     after = settings()
     for key in keys:
         assert after.get(key) == before[key], key
     subprocess.run(['/usr/bin/pkill', '-TERM', '-x', 'AmneziaVPN'], check=False)
     print('PASS macOS upgrade preserved the encrypted profile and both saved route lists', flush=True)
+    return pid
 
 
 def main(root, physical, outer):
@@ -236,8 +258,9 @@ def main(root, physical, outer):
         subprocess.run([*PREFERENCES, f'Conf.{key}', '-bool', value], check=True)
     import_profile(root)
     package = os.environ.get('CW_UPGRADE_PACKAGE')
+    pid = None
     if package:
-        upgrade(package)
+        pid = upgrade(package)
         subprocess.run([*PREFERENCES, 'Conf.useAdGuardDns', '-bool', 'true'], check=True)
     previous = original['gateway']
     IPv4Address(previous)
@@ -275,11 +298,9 @@ def main(root, physical, outer):
                     for _ in range(120):
                         if client.poll() is not None:
                             raise RuntimeError('The COLDWIRE client exited before connecting')
-                        status = subprocess.check_output(['/sbin/ifconfig', '-a'], text=True, timeout=5)
-                        iface = re.search(r'^(utun\d+):[^\n]*(?:\n\t[^\n]*)*?\n\tinet 10\.8\.1\.2 ',
-                                          status, re.MULTILINE)
-                        if iface and route(targets[-1]).get('interface') == iface[1]:
-                            tunnel = iface[1]
+                        iface = lab_tunnel()
+                        if iface and route(targets[-1]).get('interface') == iface:
+                            tunnel = iface
                             break
                         time.sleep(.5)
                     else:
@@ -331,14 +352,20 @@ def main(root, physical, outer):
                         print(re.sub(r'[A-Za-z0-9+/_=-]{40,}', '[redacted]', note), flush=True)
                     raise
                 finally:
-                    deactivate()
-                    stop_client(client)
+                    try:
+                        deactivate()
+                    finally:
+                        stop_client(client)
                     time.sleep(1)
     finally:
         restore_gateway(previous, original['interface'], restored)
         print('Restored the runner default route', flush=True)
         for address in preserved:
             privileged('/sbin/route', '-qn', 'delete', '-host', address, previous, capture_output=True)
+    if pid is not None:
+        current_pid = daemon_pid()
+        assert current_pid == pid, f'The installed COLDWIRE service restarted ({pid} -> {current_pid})'
+        print(f'PASS macOS service stayed running through the route tests (PID {pid})', flush=True)
 
 
 if __name__ == '__main__':
