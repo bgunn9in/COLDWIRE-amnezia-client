@@ -46,13 +46,47 @@ def deactivate():
     path = next((path for path in DAEMON if Path(path).is_socket()), None)
     if path:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as control:
-            control.settimeout(2)
+            control.settimeout(15)
             control.connect(path)
             control.sendall(b'{"type":"deactivate"}\n')
-            try:
-                control.recv(4096)
-            except TimeoutError:
-                pass
+            with control.makefile('rb') as reply:
+                line = reply.readline(65536)
+                if not line or json.loads(line).get('type') != 'disconnected':
+                    raise RuntimeError('The daemon did not acknowledge disconnect')
+                # The signal precedes DNS and route cleanup. Process a follow-up command
+                # on the same connection before terminating the GUI.
+                control.sendall(b'{"type":"status"}\n')
+                line = reply.readline(65536)
+                if not line or json.loads(line).get('type') != 'status':
+                    raise RuntimeError('The daemon did not finish disconnecting')
+            deadline = time.monotonic() + 15
+            while lab_tunnel():
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('The tunnel was still up after disconnect')
+                time.sleep(.25)
+
+
+def check_service(expected, phase):
+    if expected is None:
+        return
+    actual = daemon_pid()
+    print(f'Mac service {phase}: PID {actual}', flush=True)
+    if actual != expected:
+        state = privileged('/bin/launchctl', 'print', 'system/AmneziaVPN-service', text=True,
+                           capture_output=True, check=True).stdout
+        for line in state.splitlines():
+            if re.match(r'\s*(runs|last exit code|last terminating signal) = ', line):
+                print(line.strip(), flush=True)
+        for directory in (Path('/Library/Logs/DiagnosticReports'), Path.home() / 'Library/Logs/DiagnosticReports'):
+            for report in sorted(directory.glob('AmneziaVPN-service*.ips'))[-2:]:
+                try:
+                    crash = json.loads(report.read_text().split('\n', 1)[-1])
+                    thread = crash['threads'][crash['faultingThread']]
+                    print('Mac service fault:', crash.get('exception', {}).get('type'),
+                          [(f.get('symbol', '?')[:100], f.get('imageOffset')) for f in thread['frames'][:15]], flush=True)
+                except (KeyError, ValueError, OSError, IndexError):
+                    print('Could not read the macOS service crash summary', flush=True)
+        raise AssertionError(f'Service restarted {phase} ({expected} -> {actual})')
 
 
 def prepare_keychain(root):
@@ -284,6 +318,7 @@ def main(root, physical, outer):
         if package:
             modes.insert(0, modes.pop())
         for mode, expected in modes:
+            check_service(pid, f'before {mode}')
             enabled = mode != 'all'
             if not (package and mode == 'ru-direct'):
                 if enabled:
@@ -353,10 +388,14 @@ def main(root, physical, outer):
                     raise
                 finally:
                     try:
-                        deactivate()
+                        check_service(pid, f'connected {mode}')
+                        if lab_tunnel():
+                            deactivate()
+                        check_service(pid, f'disconnected {mode}')
                     finally:
                         stop_client(client)
                     time.sleep(1)
+                    check_service(pid, f'after GUI close {mode}')
     finally:
         restore_gateway(previous, original['interface'], restored)
         print('Restored the runner default route', flush=True)
