@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       existing_run:
-        description: Successful COLDWIRE build run to publish
+        description: Build ID for Windows verification or publishing
         type: string
         required: false
       windows_only:
-        description: Build a Windows MSI for manual verification
+        description: Build a Windows MSI, or verify its upgrade when existing_run is set
         type: boolean
         default: false
       macos_only:
@@ -434,6 +434,27 @@ jobs:
           path: artifacts/*.msi
           if-no-files-found: error
           retention-days: 7
+
+  verify_windows:
+    if: ${{ inputs.windows_only && inputs.existing_run }}
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: coldwire-windows-x64-unsigned
+          path: installer
+          run-id: ${{ inputs.existing_run }}
+          github-token: ${{ github.token }}
+      - name: Test Windows upgrade, service and administration controls
+        shell: powershell
+        run: ./deploy/check_windows_upgrade.ps1
 
   release:
     needs: [windows, macos, android]
