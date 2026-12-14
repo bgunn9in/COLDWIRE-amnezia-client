@@ -193,7 +193,7 @@
         <service
             android:name=".AmneziaTileService"
             android:process=":amneziaTileService"
-            android:icon="@drawable/ic_amnezia_round"
+            android:icon="@drawable/ic_coldwire_status"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">
 
