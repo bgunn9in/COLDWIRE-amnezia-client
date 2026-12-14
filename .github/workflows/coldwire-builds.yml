@@ -330,7 +330,7 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$QT_ANDROID_KEYSTORE_PATH"
           unset KEYSTORE_BASE64
           sed -i 's/-- %%INSERT_APP_NAME%% --/COLDWIRE/' client/android/AndroidManifest.xml
-          deploy/build.sh -t android --abi arm64-v8a --sign
+          GOTOOLCHAIN=auto deploy/build.sh -t android --abi arm64-v8a --sign
           apk_dir=deploy/build/client/android-build/build/outputs/apk/oss/release
           mapfile -t apks < <(find "$apk_dir" -maxdepth 1 -name '*.apk' -type f)
           test "${#apks[@]}" -eq 1
