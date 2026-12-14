@@ -7,7 +7,7 @@ COLDWIRE Amnezia VPN is an AmneziaVPN fork that opens a COLDWIRE relay with SPA 
 - [Download for Mac with Apple Silicon](https://github.com/bgunn9in/COLDWIRE-amnezia-client/releases/latest/download/COLDWIRE-macOS.pkg).
 - [Download for Windows x64 or Android ARM64](https://github.com/bgunn9in/COLDWIRE-amnezia-client/releases/latest). Choose the APK for Android 10 or for Android 11 and later.
 - [Install the app and connect](docs/spa.md).
-- [Set up a relay or manage devices](https://github.com/bgunn9in/coldwire).
+- [Manage users in the app](docs/spa.md#manage-a-relay) or use the [standalone COLDWIRE panel](https://github.com/bgunn9in/coldwire).
 
 COLDWIRE can save a connection report. On Windows and macOS, the VPN service renews SPA while the app window is closed. [Connection guide](docs/spa.md)
 

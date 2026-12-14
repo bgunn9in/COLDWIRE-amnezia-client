@@ -1,6 +1,6 @@
 # Android relay administration
 
-Build `coldwire-spa-linux-amd64` from `servers/spa` in the COLDWIRE panel checkout with `GOOS=linux`, `GOARCH=amd64`, and `CGO_ENABLED=0`. The installer uploads this executable to the relay server.
+For a local build, check out the panel commit pinned in the client workflow. Build `coldwire-spa-linux-amd64` from `servers/spa` in the COLDWIRE panel checkout with `GOOS=linux`, `GOARCH=amd64`, and `CGO_ENABLED=0`. The installer uploads this executable to the relay server.
 
 From the panel checkout, stage the Android payload in a new directory.
 
@@ -19,4 +19,4 @@ export ORG_GRADLE_PROJECT_coldwireAdminWheels=/path/to/android-wheels
 deploy/build.sh -t android --abi arm64-v8a
 ```
 
-To administer an existing COLDWIRE installation from Android, open **Relay administration** and restore an encrypted `.cwoperator` backup. The system file picker handles backups and exported `.vpn` profiles.
+To administer an existing COLDWIRE installation from Android, open **COLDWIRE administration** and restore an encrypted `.cwoperator` backup. The system file picker handles backups and exported `.vpn` profiles.
