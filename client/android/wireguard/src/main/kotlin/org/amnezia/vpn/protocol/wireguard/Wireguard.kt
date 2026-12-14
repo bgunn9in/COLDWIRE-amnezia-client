@@ -1,5 +1,6 @@
 package org.amnezia.vpn.protocol.wireguard
 
+import android.net.IpPrefix
 import android.net.VpnService.Builder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,11 +25,13 @@ import org.amnezia.vpn.util.optStringOrNull
 import org.json.JSONObject
 
 private const val TAG = "Wireguard"
+private const val DOH_STUB_ADDRESS = "192.0.2.53"
 
 open class Wireguard : Protocol() {
 
     private var tunnelHandle: Int = -1
     private var config: WireguardConfig? = null // save config for reconnect
+    private var adGuardDoH = false
     protected open val ifName: String = "amn0"
     private lateinit var scope: CoroutineScope
     private var statusJob: Job? = null
@@ -62,8 +65,10 @@ open class Wireguard : Protocol() {
 
     override suspend fun startVpn(config: JSONObject, vpnBuilder: Builder, protect: (Int) -> Boolean) {
         val wireguardConfig = parseConfig(config)
-        start(wireguardConfig, vpnBuilder, protect)
+        val useDoH = config.optBoolean("adGuardDoH")
+        start(wireguardConfig, vpnBuilder, protect, useDoH)
         this.config = wireguardConfig
+        adGuardDoH = useDoH
     }
 
     protected open fun parseConfig(config: JSONObject): WireguardConfig {
@@ -158,6 +163,7 @@ open class Wireguard : Protocol() {
         config: WireguardConfig,
         vpnBuilder: Builder,
         protect: (Int) -> Boolean,
+        useDoH: Boolean,
         stopExistingVpn: Boolean = false
     ) {
         if (!stopExistingVpn && tunnelHandle != -1) {
@@ -165,7 +171,18 @@ open class Wireguard : Protocol() {
             return
         }
 
-        buildVpnInterface(config, vpnBuilder)
+        val settings = if (useDoH) {
+            val stub = parseInetAddress(DOH_STUB_ADDRESS)
+            buildVpnInterface(config, vpnBuilder, setOf(stub))
+            val stubRoute = config.routes
+                .filter { IpPrefix(it.inetNetwork.address, it.inetNetwork.mask).contains(stub) }
+                .maxWithOrNull(compareBy({ it.inetNetwork.mask }, { !it.include }))
+            if (stubRoute?.include != true) vpnBuilder.addRoute(stub, 32)
+            "coldwire_adguard_doh=$DOH_STUB_ADDRESS\n" + config.toWgUserspaceString()
+        } else {
+            buildVpnInterface(config, vpnBuilder)
+            config.toWgUserspaceString()
+        }
 
         vpnBuilder.establish().use { tunFd ->
             if (stopExistingVpn && tunnelHandle != -1) {
@@ -175,7 +192,7 @@ open class Wireguard : Protocol() {
                 throw VpnStartException("Create VPN interface: permission not granted or revoked")
             }
             Log.i(TAG, "awg-go backend ${GoBackend.awgVersion()}")
-            tunnelHandle = GoBackend.awgTurnOn(ifName, tunFd.detachFd(), config.toWgUserspaceString())
+            tunnelHandle = GoBackend.awgTurnOn(ifName, tunFd.detachFd(), settings)
         }
 
         if (tunnelHandle < 0) {
@@ -246,6 +263,6 @@ open class Wireguard : Protocol() {
 
     override fun reconnectVpn(vpnBuilder: Builder, protect: (Int) -> Boolean) {
         val config = this.config ?: throw VpnException("Reconnect config is empty")
-        start(config, vpnBuilder, protect, true)
+        start(config, vpnBuilder, protect, adGuardDoH, stopExistingVpn = true)
     }
 }

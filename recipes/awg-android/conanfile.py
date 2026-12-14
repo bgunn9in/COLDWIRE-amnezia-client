@@ -13,6 +13,7 @@ class AwgAndroid(ConanFile):
     name = "awg-android"
     version = "3.1.20260814"
     settings = "os", "arch", "build_type", "compiler"
+    exports_sources = "coldwire_doh.go"
 
     def configure(self):
         self.settings.rm_safe("compiler.libcxx")
@@ -35,11 +36,29 @@ class AwgAndroid(ConanFile):
 
     def source(self):
         git = Git(self)
-        git.clone(
-            url="https://github.com/amnezia-vpn/amneziawg-android.git",
-            target=".",
-            args=["--recurse-submodules", "--branch", f"v{self.version}"]
-        )
+        # Conan puts exported sources in this directory before source() runs.
+        git.run("init")
+        git.run("config core.autocrlf false")
+        git.run(f"fetch --depth 1 https://github.com/amnezia-vpn/amneziawg-android.git refs/tags/v{self.version}")
+        git.run("checkout --detach FETCH_HEAD")
+        git.run("submodule update --init --recursive")
+        tools = Path(self.source_folder) / "tunnel" / "tools" / "libwg-go"
+        (Path(self.source_folder) / "coldwire_doh.go").replace(tools / "coldwire_doh.go")
+        api = str(tools / "api-android.go")
+        replace_in_file(self, api, "tun, name, err := tun.CreateUnmonitoredTUNFromFD",
+                        "nativeTun, name, err := tun.CreateUnmonitoredTUNFromFD", strict=True)
+        replace_in_file(self, api, "device := device.NewDevice(tun, conn.NewStdNetBind(), logger)",
+                        """activeTun, settings, err := coldwireDNSTunnel(nativeTun, settings)
+	if err != nil {
+		nativeTun.Close()
+		logger.Errorf("Start DNS proxy: %v", err)
+		return -1
+	}
+	device := device.NewDevice(activeTun, conn.NewStdNetBind(), logger)""", strict=True)
+        replace_in_file(self, api, 'unix.Close(int(tunFd))\n\t\tlogger.Errorf("IpcSet:',
+                        'device.Close()\n\t\tlogger.Errorf("IpcSet:', strict=True)
+        replace_in_file(self, str(tools / "Makefile"), "go build -tags linux", "go build -mod=mod -tags linux",
+                        strict=True)
 
     def generate(self):
         VirtualBuildEnv(self).generate()

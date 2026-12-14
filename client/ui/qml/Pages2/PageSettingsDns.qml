@@ -60,7 +60,7 @@ PageType {
 
                     Layout.fillWidth: true
 
-                    text: qsTr("AdGuard DNS")
+                    text: qsTr("AdGuard DNS") + (Qt.platform.os === "android" ? " (DoH)" : "")
                     descriptionText: qsTr("AmneziaWG / WireGuard")
                     checked: SettingsController.useAdGuardDns
                 }

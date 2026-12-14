@@ -7,6 +7,7 @@ import android.net.VpnService.Builder
 import android.os.Build
 import android.system.OsConstants
 import androidx.annotation.RequiresApi
+import java.net.InetAddress
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.amnezia.vpn.util.Log
 import org.amnezia.vpn.util.net.InetNetwork
@@ -83,7 +84,11 @@ abstract class Protocol {
         }
     }
 
-    protected open fun buildVpnInterface(config: ProtocolConfig, vpnBuilder: Builder) {
+    protected open fun buildVpnInterface(
+        config: ProtocolConfig,
+        vpnBuilder: Builder,
+        dnsServers: Set<InetAddress> = config.dnsServers,
+    ) {
         vpnBuilder.setSession(VPN_SESSION_NAME)
 
         for (addr in config.addresses) {
@@ -91,13 +96,13 @@ abstract class Protocol {
             vpnBuilder.addAddress(addr)
         }
 
-        for (addr in config.dnsServers) {
+        for (addr in dnsServers) {
             Log.d(TAG, "addDnsServer: $addr")
             vpnBuilder.addDnsServer(addr)
         }
         // fix for Samsung android ignoring DNS servers outside the VPN route range
         if (Build.BRAND == "samsung") {
-            for (addr in config.dnsServers) {
+            for (addr in dnsServers) {
                 Log.d(TAG, "addRoute: $addr")
                 vpnBuilder.addRoute(InetNetwork(addr))
             }

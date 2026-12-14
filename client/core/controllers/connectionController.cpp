@@ -200,13 +200,20 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
         return ErrorCode::InternalError;
     }
 
-    if (!isApiConfig && (ContainerUtils::isAwgContainer(container) || container == DockerContainer::WireGuard)
-        && m_appSettingsRepository->useAdGuardDns()) {
+    const bool useAdGuardDns = !isApiConfig
+        && (ContainerUtils::isAwgContainer(container) || container == DockerContainer::WireGuard)
+        && m_appSettingsRepository->useAdGuardDns();
+    if (useAdGuardDns) {
         dns = { QStringLiteral("94.140.14.14"), QStringLiteral("94.140.15.15") };
     }
 
     vpnConfiguration = createConnectionConfiguration(dns, isApiConfig, hostName, description, configVersion,
                                                      containerConfigModel, container);
+#ifdef Q_OS_ANDROID
+    if (useAdGuardDns) {
+        vpnConfiguration.insert(QStringLiteral("adGuardDoH"), true);
+    }
+#endif
 
     return ErrorCode::NoError;
 }
